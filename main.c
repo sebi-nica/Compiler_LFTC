@@ -3,10 +3,12 @@
 
 #include "lexer.h"
 #include "utils.h"
+#include "parser.h"
 
 int main(void) {
-    char* buffer = loadFile("testlex.c");
+    char* buffer = loadFile("testparser.c");
     Token *tokens = tokenize(buffer);
     showTokenNames(tokens);
     free(buffer);
+    parse(tokens);
 }
