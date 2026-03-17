@@ -6,7 +6,7 @@
 #include "parser.h"
 
 int main(void) {
-    char* buffer = loadFile("testparser.c");
+    char* buffer = loadFile("testlex.c");
     Token *tokens = tokenize(buffer);
     showTokenNames(tokens);
     free(buffer);

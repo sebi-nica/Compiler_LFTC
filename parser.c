@@ -56,7 +56,6 @@ bool consume(int code){
     return false;
 }
 
-// typeBase: TYPE_INT | TYPE_DOUBLE | TYPE_CHAR | STRUCT ID
 bool typeBase(){
     if(consume(TYPE_INT)) return true;
     if(consume(TYPE_DOUBLE)) return true;
@@ -67,7 +66,6 @@ bool typeBase(){
     return false;
 }
 
-// arrayDecl: LBRACKET INT? RBRACKET
 bool arrayDecl() {
     Token *start = iTk;
     if (consume(LBRACKET)) {
@@ -79,7 +77,6 @@ bool arrayDecl() {
     return false;
 }
 
-// varDef: typeBase ID arrayDecl? SEMICOLON
 bool varDef() {
     Token *start = iTk;
     if (typeBase()) {
@@ -93,7 +90,6 @@ bool varDef() {
     return false;
 }
 
-// structDef: STRUCT ID LACC varDef* RACC SEMICOLON
 bool structDef() {
     Token *start = iTk;
     if (consume(STRUCT)) {
@@ -111,7 +107,6 @@ bool structDef() {
     return false;
 }
 
-// fnParam: typeBase ID arrayDecl?
 bool fnParam() {
     Token *start = iTk;
     if (typeBase()) {
@@ -124,7 +119,6 @@ bool fnParam() {
     return false;
 }
 
-// fnDef: (typeBase | VOID) ID LPAR (fnParam (COMMA fnParam)*)? RPAR stmCompound
 bool fnDef() {
     Token *start = iTk;
     if (typeBase() || consume(VOID)) {
@@ -146,7 +140,6 @@ bool fnDef() {
     return false;
 }
 
-// stmCompound: LACC (varDef | stm)* RACC
 bool stmCompound() {
     Token *start = iTk;
     if (consume(LACC)) {
@@ -158,7 +151,6 @@ bool stmCompound() {
     return false;
 }
 
-// stm: stmCompound | IF LPAR expr RPAR stm (ELSE stm )? | WHILE LPAR expr RPAR stm | RETURN expr? SEMICOLON | expr? SEMICOLON
 bool stm() {
     Token *start = iTk;
     if (stmCompound()) return true;
@@ -173,9 +165,9 @@ bool stm() {
                         }
                         return true;
                     } else tkerr("lipseste instructiunea dupa if");
-                } else tkerr("lipseste ) dupa conditia if"); // 
-            } else tkerr("conditie invalida pentru if"); // 
-        } else tkerr("lipseste ( dupa if"); // 
+                } else tkerr("lipseste ) dupa conditia if");
+            } else tkerr("conditie invalida pentru if");
+        } else tkerr("lipseste ( dupa if");
     }
     iTk = start;
 
@@ -209,12 +201,10 @@ bool stm() {
     return false;
 }
 
-// expr: exprAssign 
 bool expr() {
     return exprAssign();
 }
 
-// exprAssign: exprUnary ASSIGN exprAssign | exprOr 
 bool exprAssign() {
     Token *start = iTk;
     if (exprUnary()) {
@@ -230,7 +220,6 @@ bool exprAssign() {
     return false;
 }
 
-// exprOr: exprAnd exprOrPrim 
 bool exprOr() {
     Token *start = iTk;
     if (exprAnd()) {
@@ -240,17 +229,15 @@ bool exprOr() {
     return false;
 }
 
-// exprOrPrim: OR exprAnd exprOrPrim | epsilon 
 bool exprOrPrim() {
     if (consume(OR)) {
         if (exprAnd()) {
             if (exprOrPrim()) return true;
         } else tkerr("lipseste expresia dupa ||");
     }
-    return true; // 
+    return true;
 }
 
-// exprAnd: exprEq exprAndPrim
 bool exprAnd() {
     Token *start = iTk;
     if (exprEq()) {
@@ -260,7 +247,6 @@ bool exprAnd() {
     return false;
 }
 
-// exprAndPrim: AND exprEq exprAndPrim | epsilon
 bool exprAndPrim() {
     if (consume(AND)) {
         if (exprEq()) {
@@ -270,7 +256,6 @@ bool exprAndPrim() {
     return true;
 }
 
-// exprEq: exprRel exprEqPrim
 bool exprEq() {
     Token *start = iTk;
     if (exprRel()) {
@@ -280,7 +265,6 @@ bool exprEq() {
     return false;
 }
 
-// exprEqPrim: (EQUAL | NOTEQ) exprRel exprEqPrim | epsilon
 bool exprEqPrim() {
     if (consume(EQUAL) || consume(NOTEQ)) {
         if (exprRel()) {
@@ -290,7 +274,6 @@ bool exprEqPrim() {
     return true;
 }
 
-// exprRel: exprAdd exprRelPrim
 bool exprRel() {
     Token *start = iTk;
     if (exprAdd()) {
@@ -300,7 +283,6 @@ bool exprRel() {
     return false;
 }
 
-// exprRelPrim: (LESS | LESSEQ | GREATER | GREATEREQ) exprAdd exprRelPrim | epsilon
 bool exprRelPrim() {
     if (consume(LESS) || consume(LESSEQ) || consume(GREATER) || consume(GREATEREQ)) {
         if (exprAdd()) {
@@ -310,7 +292,6 @@ bool exprRelPrim() {
     return true;
 }
 
-// exprAdd: exprMul exprAddPrim
 bool exprAdd() {
     Token *start = iTk;
     if (exprMul()) {
@@ -320,7 +301,6 @@ bool exprAdd() {
     return false;
 }
 
-// exprAddPrim: (ADD | SUB) exprMul exprAddPrim | epsilon
 bool exprAddPrim() {
     if (consume(ADD) || consume(SUB)) {
         if (exprMul()) {
@@ -330,7 +310,6 @@ bool exprAddPrim() {
     return true;
 }
 
-// exprMul: exprCast exprMulPrim
 bool exprMul() {
     Token *start = iTk;
     if (exprCast()) {
@@ -340,7 +319,6 @@ bool exprMul() {
     return false;
 }
 
-// exprMulPrim: (MUL | DIV) exprCast exprMulPrim | epsilon
 bool exprMulPrim() {
     if (consume(MUL) || consume(DIV)) {
         if (exprCast()) {
@@ -350,7 +328,6 @@ bool exprMulPrim() {
     return true;
 }
 
-// exprCast: LPAR typeBase arrayDecl? RPAR exprCast | exprUnary 
 bool exprCast() {
     Token *start = iTk;
     if (consume(LPAR)) {
@@ -369,7 +346,6 @@ bool exprCast() {
     return false;
 }
 
-// exprUnary: (SUB | NOT) exprUnary | exprPostfix 
 bool exprUnary() {
     Token *start = iTk;
     if (consume(SUB) || consume(NOT)) {
@@ -383,7 +359,6 @@ bool exprUnary() {
     return false;
 }
 
-// exprPostfix: exprPrimary exprPostfixPrim 
 bool exprPostfix() {
     Token *start = iTk;
     if (exprPrimary()) {
@@ -393,7 +368,6 @@ bool exprPostfix() {
     return false;
 }
 
-// exprPostfixPrim: LBRACKET expr RBRACKET exprPostfixPrim | DOT ID exprPostfixPrim | epsilon 
 bool exprPostfixPrim() {
     if (consume(LBRACKET)) {
         if (expr()) {
@@ -410,7 +384,6 @@ bool exprPostfixPrim() {
     return true;
 }
 
-// exprPrimary: ID (LPAR (expr (COMMA expr)*)? RPAR)? | INT | DOUBLE | CHAR | STRING | LPAR expr RPAR 
 bool exprPrimary() {
     Token *start = iTk;
     if (consume(ID)) {
@@ -438,7 +411,6 @@ bool exprPrimary() {
     return false;
 }
 
-// unit: ( structDef | fnDef | varDef )* END 
 bool unit() {
     for (;;) {
         if (structDef()) {}
@@ -454,6 +426,6 @@ bool unit() {
 
 void parse(Token *tokens) {
     iTk = tokens;
-    if (!unit()) tkerr("eroare de sintaxa"); // 
+    if (!unit()) tkerr("eroare de sintaxa");
     printf("syntax ok");
 }

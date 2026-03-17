@@ -6,13 +6,11 @@
 #include "lexer.h"
 #include "utils.h"
 
-Token *tokens;	// single linked list of tokens
-Token *lastTk;		// the last token in list
+Token *tokens;
+Token *lastTk;
 
-int line=1;		// the current line in the input file
+int line=1;
 
-// adds a token to the end of the tokens list and returns it
-// sets its code and line
 Token *addTk(int code){
 	Token *tk=safeAlloc(sizeof(Token));
 	tk->code=code;
@@ -61,7 +59,7 @@ Token *tokenize(const char *pch) {
    Token *tk;
    for(;;) {
       switch(*pch){
-         // spatii si linii noi
+         // spaces and newlines
          case ' ':case '\t':pch++;break;
          case '\r':
             if(pch[1]=='\n')pch++;
@@ -71,7 +69,7 @@ Token *tokenize(const char *pch) {
             break;
          case '\0':addTk(END); return tokens;
 
-            // delimitatori
+            // delimiters
          case ',': addTk(COMMA); pch++; break;
          case ';': addTk(SEMICOLON); pch++; break;
          case '(': addTk(LPAR); pch++; break;
@@ -81,12 +79,12 @@ Token *tokenize(const char *pch) {
          case '{': addTk(LACC); pch++; break;
          case '}': addTk(RACC); pch++; break;
 
-            // operatori matematici
+            // arithmetic operators
          case '+': addTk(ADD); pch++; break;
          case '-': addTk(SUB); pch++; break;
          case '*': addTk(MUL); pch++; break;
 
-            // impartire si comentarii
+            // division and comments
          case '/':
             if(pch[1]=='/'){
                while(*pch!='\n' && *pch!='\r' && *pch!='\0') pch++;
@@ -96,7 +94,7 @@ Token *tokenize(const char *pch) {
             }
             break;
 
-            // operatori logici
+            // logical operators
          case '=':
             if(pch[1]=='='){ addTk(EQUAL); pch+=2; }
             else { addTk(ASSIGN); pch++; }
@@ -121,8 +119,6 @@ Token *tokenize(const char *pch) {
             if(pch[1]=='|'){ addTk(OR); pch+=2; }
             else err("invalid char: %c", *pch);
             break;
-
-            // constante caracter
          case '\'': {
             pch++; // sari peste '\'
             char char_val;
@@ -132,25 +128,24 @@ Token *tokenize(const char *pch) {
             } else {
                char_val = *pch;
             }
-            pch++; // treci la următorul caracter
+            pch++;
             if (*pch != '\'') err("Missing closing ' for char constant");
-            pch++; // sari peste ' de închidere
+            pch++;
 
             tk = addTk(CHAR);
-            // alocăm 2 bytes: caracterul efectiv + terminatorul nul \0
             tk->text = (char*)malloc(2);
             tk->text[0] = char_val;
             tk->text[1] = '\0';
             break;
          }
 
-            // constante șir de caractere [cite: 22]
+            // strings
          case '"': {
-            pch++; // sari peste " de deschidere
+            pch++;
             const char *strStart = pch;
             int max_len = 0;
 
-            // Prima trecere: validăm [cite: 24] și numărăm lungimea maximă necesară
+            // Prima trecere
             while(*pch != '"' && *pch != '\0') {
                if(*pch == '\\') pch += 2;
                else pch++;
@@ -158,7 +153,7 @@ Token *tokenize(const char *pch) {
             }
             if(*pch != '"') err("Unterminated string constant");
 
-            // A doua trecere: construim string-ul "curat"
+            // A doua trecere
             char *text = (char*)malloc(max_len + 1);
             char *pText = text;
             pch = strStart;
@@ -172,14 +167,14 @@ Token *tokenize(const char *pch) {
                }
                pch++;
             }
-            *pText = '\0'; // terminăm noul string curat
-            pch++; // sari peste " de închidere
+            *pText = '\0';
+            pch++;
 
             tk = addTk(STRING);
             tk->text = text;
             break;
 
-            // punct (DOT) sau inceput de double
+            // dot or double
             case '.':
             if(isdigit(pch[1])){
                start = pch++;
@@ -189,8 +184,10 @@ Token *tokenize(const char *pch) {
                   if(*pch=='+' || *pch=='-') pch++;
                   while(isdigit(*pch)) pch++;
                }
+               char *text = extract(start, pch);
                tk = addTk(DOUBLE);
-               tk->text = extract(start, pch);
+               tk->d = atof(text);
+               free(text);
             } else {
                addTk(DOT);
                pch++;
@@ -198,11 +195,10 @@ Token *tokenize(const char *pch) {
             break;
 
             default:
-            // cuvinte cheie
             if(isalpha(*pch)||*pch=='_'){
                for(start=pch++;isalnum(*pch)||*pch=='_';pch++){}
                char *text=extract(start,pch);
-
+               // check for keywords
                if(strcmp(text,"char")==0) addTk(TYPE_CHAR);
                else if(strcmp(text,"double")==0) addTk(TYPE_DOUBLE);
                else if(strcmp(text,"else")==0) addTk(ELSE);
@@ -217,7 +213,7 @@ Token *tokenize(const char *pch) {
                   tk->text=text;
                }
             }
-            // constante numerice (int / double)
+            // int or double
             else if(isdigit(*pch)){
                start = pch++;
                while(isdigit(*pch)) pch++;
@@ -231,11 +227,15 @@ Token *tokenize(const char *pch) {
                      if(*pch=='+' || *pch=='-') pch++;
                      while(isdigit(*pch)) pch++;
                   }
+                  char *text = extract(start, pch);
                   tk = addTk(DOUBLE);
-                  tk->text = extract(start, pch);
+                  tk->d = atof(text);
+                  free(text);
                } else {
+                  char *text = extract(start, pch);
                   tk = addTk(INT);
-                  tk->text = extract(start, pch);
+                  tk->i = atoi(text);
+                  free(text);
                }
             }
             else err("invalid char: %c (%d)",*pch,*pch);
@@ -262,8 +262,12 @@ void showTokenNames(const Token *tokens){
    for(const Token *tk=tokens; tk; tk=tk->next){
       printf("%d %s", tk->line, tkNames[tk->code]);
 
-      if(tk->code == ID || tk->code == INT || tk->code == DOUBLE || tk->code == STRING || tk->code == CHAR) {
+      if(tk->code == ID || tk->code == STRING || tk->code == CHAR) {
          printf(":%s", tk->text);
+      } else if (tk->code == INT) {
+         printf(":%d", tk->i);
+      } else if (tk->code == DOUBLE) {
+         printf(":%g", tk->d);
       }
       printf("\n");
    }
