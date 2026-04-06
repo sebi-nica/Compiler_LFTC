@@ -1,20 +1,21 @@
+#include <stdio.h>
 #include <stdlib.h>
 
+#include "ad.h"
 #include "lexer.h"
 #include "utils.h"
 #include "parser.h"
-#include "ad.h"
 
 int main(void) {
     char* buffer;
     Token *tokens;
 
     //lexer
-    buffer = loadFile("../tests/testfile.c");
+    buffer = loadFile("../tests/testad.c");
     tokens = tokenize(buffer);
-    showTokenNames(tokens);
-
+    //showTokenNames(tokens);
     parse(tokens);
 
     free(buffer);
+    return 0;
 }

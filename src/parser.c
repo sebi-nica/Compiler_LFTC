@@ -3,10 +3,13 @@
 #include <stdarg.h>
 #include <stdbool.h>
 
+#include "../include/utils.h"
 #include "../include/parser.h"
+#include "../include/ad.h"
 
 Token *iTk;
 Token *consumedTk;
+Symbol *owner = NULL;
 
 bool unit();
 bool structDef();
@@ -16,7 +19,7 @@ bool arrayDecl();
 bool fnDef();
 bool fnParam();
 bool stm();
-bool stmCompound();
+bool stmCompound(bool newDomain);
 bool expr();
 bool exprAssign();
 bool exprOr();
@@ -56,39 +59,82 @@ bool consume(int code){
     return false;
 }
 
-bool typeBase(){
-    if(consume(TYPE_INT)) return true;
-    if(consume(TYPE_DOUBLE)) return true;
-    if(consume(TYPE_CHAR)) return true;
-    if(consume(STRUCT)){
-        if(consume(ID)) return true;
-    }
-    return false;
-}
+Type ret;
+Symbol *crtStruct;
+Symbol *crtFn;
 
-bool arrayDecl() {
+bool typeBase(Type *t){
+    t->n = -1;
     Token *start = iTk;
-    if (consume(LBRACKET)) {
-        consume(INT);
-        if (consume(RBRACKET)) return true;
-        else tkerr("lipseste ] din declaratia tabloului");
+    if(consume(TYPE_INT)){ t->tb = TB_INT; return true; }
+    if(consume(TYPE_DOUBLE)){ t->tb = TB_DOUBLE; return true; }
+    if(consume(TYPE_CHAR)){ t->tb = TB_CHAR; return true; }
+    if(consume(STRUCT)){
+        if(consume(ID)){
+            Token *tkName = consumedTk;
+            t->tb = TB_STRUCT;
+            t->s = findSymbol(tkName->text);
+            if(!t->s)tkerr("unknown struct: %s", tkName->text);
+            return true;
+        }
     }
     iTk = start;
     return false;
 }
 
+bool arrayDecl(Type *t) {
+    if (consume(LBRACKET)) {
+        if(consume(INT)){
+            t->n = consumedTk->i;
+        }else{
+            t->n = 0;
+        }
+        if (consume(RBRACKET)) return true;
+        else tkerr("missing ] in array declaration");
+    }
+    return false;
+}
+
 bool varDef() {
     Token *start = iTk;
-    if (typeBase()) {
+    Type t;
+    if (typeBase(&t)) {
         if (consume(ID)) {
-            arrayDecl();
-
-            if (consume(ASSIGN)) {
-                if (!expr()) tkerr("lipseste expresia de initializare dupa =");
+            Token *tkName = consumedTk;
+            if (arrayDecl(&t)) {
+                if (t.n == 0) tkerr("a vector variable must have a specified dimension");
             }
 
-            if (consume(SEMICOLON)) return true;
-            else tkerr("lipseste ; din declaratia variabilei");
+            if (consume(ASSIGN)) {
+                if (!expr()) tkerr("missing expression");
+            }
+
+            if (consume(SEMICOLON)) {
+                Symbol *var = findSymbolInDomain(symTable, tkName->text);
+                if(var)tkerr("symbol reassigned: %s", tkName->text);
+
+                var = newSymbol(tkName->text, SK_VAR);
+                var->type = t;
+                var->owner = owner;
+                addSymbolToDomain(symTable, var);
+
+                if (owner) {
+                    switch(owner->kind) {
+                        case SK_FN:
+                            var->varIdx = symbolsLen(owner->fn.locals);
+                            addSymbolToList(&owner->fn.locals, dupSymbol(var));
+                            break;
+                        case SK_STRUCT:
+                            var->varIdx = typeSize(&owner->type); // PDF: calculeaza byte offset-ul
+                            addSymbolToList(&owner->structMembers, dupSymbol(var));
+                            break;
+                        default: break;
+                    }
+                } else {
+                    var->varMem = safeAlloc(typeSize(&t));
+                }
+                return true;
+            } else tkerr("missing ; in variable declaration");
         }
     }
     iTk = start;
@@ -99,12 +145,24 @@ bool structDef() {
     Token *start = iTk;
     if (consume(STRUCT)) {
         if (consume(ID)) {
+            Token *tkName = consumedTk;
             if (consume(LACC)) {
+                if(findSymbolInDomain(symTable, tkName->text))tkerr("symbol reassigned: %s", tkName->text);
+                Symbol *s = addSymbolToDomain(symTable, newSymbol(tkName->text, SK_STRUCT));
+                s->type.tb = TB_STRUCT;
+                s->type.s = s;
+                s->type.n = -1;
+                pushDomain();
+                owner = s;
+
                 while (varDef()) {}
+
                 if (consume(RACC)) {
+                    owner = NULL;
+                    dropDomain();
                     if (consume(SEMICOLON)) return true;
-                    else tkerr("lipseste ; la finalul declaratiei struct");
-                } else tkerr("lipseste } din declaratia struct");
+                    else tkerr("missing ; in struct declaration");
+                } else tkerr("missing } in struct declaration");
             }
         }
     }
@@ -114,11 +172,21 @@ bool structDef() {
 
 bool fnParam() {
     Token *start = iTk;
-    if (typeBase()) {
+    Type t;
+    if (typeBase(&t)) {
         if (consume(ID)) {
-            arrayDecl();
+            Token *tkName = consumedTk;
+            if (arrayDecl(&t)) t.n = 0;
+
+            if(findSymbolInDomain(symTable, tkName->text))tkerr("symbol reassigned: %s", tkName->text);
+            Symbol *s = addSymbolToDomain(symTable, newSymbol(tkName->text, SK_PARAM));
+            s->type = t;
+            s->owner = owner;
+            s->paramIdx = symbolsLen(owner->fn.params);
+
+            addSymbolToList(&owner->fn.params, dupSymbol(s));
             return true;
-        } else tkerr("lipseste identificatorul parametrului");
+        } else tkerr("missing identifier");
     }
     iTk = start;
     return false;
@@ -126,19 +194,35 @@ bool fnParam() {
 
 bool fnDef() {
     Token *start = iTk;
-    if (typeBase() || consume(VOID)) {
+    Type t;
+    if (typeBase(&t) || consume(VOID)) {
+        if (consumedTk->code == VOID) {
+            t.tb = TB_VOID;
+            t.n = -1;
+        }
         if (consume(ID)) {
+            Token *tkName = consumedTk;
             if (consume(LPAR)) {
-                if (consume(VOID)) { // pentru a accepta "int main(void)"
+                if(findSymbolInDomain(symTable, tkName->text))tkerr("symbol reassigned: %s", tkName->text);
+                Symbol *fn = addSymbolToDomain(symTable, newSymbol(tkName->text, SK_FN));
+                fn->type = t;
+                owner = fn;
+                pushDomain();
+
+                if (consume(VOID)) {
                 } else if (fnParam()) {
                     while (consume(COMMA)) {
-                        if (!fnParam()) tkerr("lipseste parametrul dupa virgula");
+                        if (!fnParam()) tkerr("missing parameter");
                     }
                 }
                 if (consume(RPAR)) {
-                    if (stmCompound()) return true;
-                    tkerr("lipseste corpul functiei");
-                } else tkerr("lipseste ) in declaratia functiei");
+                    if (stmCompound(false)) { // Domeniul exista deja pus mai sus
+                        dropDomain();
+                        owner = NULL;
+                        return true;
+                    }
+                    tkerr("missing function body");
+                } else tkerr("missing )");
             }
         }
     }
@@ -146,12 +230,16 @@ bool fnDef() {
     return false;
 }
 
-bool stmCompound() {
+bool stmCompound(bool newDomain) {
     Token *start = iTk;
     if (consume(LACC)) {
+        if(newDomain) pushDomain();
         while (varDef() || stm()) {}
-        if (consume(RACC)) return true;
-        else tkerr("lipseste } din instructiunea compusa");
+        if (consume(RACC)) {
+            if(newDomain) dropDomain();
+            return true;
+        }
+        else tkerr("missing }");
     }
     iTk = start;
     return false;
@@ -159,7 +247,7 @@ bool stmCompound() {
 
 bool stm() {
     Token *start = iTk;
-    if (stmCompound()) return true;
+    if (stmCompound(true)) return true;
 
     if (consume(IF)) {
         if (consume(LPAR)) {
@@ -167,13 +255,13 @@ bool stm() {
                 if (consume(RPAR)) {
                     if (stm()) {
                         if (consume(ELSE)) {
-                            if (!stm()) tkerr("lipseste instructiunea dupa else");
+                            if (!stm()) tkerr("missing else body");
                         }
                         return true;
-                    } else tkerr("lipseste instructiunea dupa if");
-                } else tkerr("lipseste ) dupa conditia if");
-            } else tkerr("conditie invalida pentru if");
-        } else tkerr("lipseste ( dupa if");
+                    } else tkerr("missing if body");
+                } else tkerr("missing )");
+            } else tkerr("invalid if condition");
+        } else tkerr("missing (");
     }
     iTk = start;
 
@@ -182,23 +270,23 @@ bool stm() {
             if (expr()) {
                 if (consume(RPAR)) {
                     if (stm()) return true;
-                    else tkerr("lipseste instructiunea din while");
-                } else tkerr("lipseste ) dupa conditia while");
-            } else tkerr("conditie invalida pentru while");
-        } else tkerr("lipseste ( dupa while");
+                    else tkerr("missing while body");
+                } else tkerr("missing )");
+            } else tkerr("invalid while condition");
+        } else tkerr("missing (");
     }
     iTk = start;
 
     if (consume(RETURN)) {
         expr();
         if (consume(SEMICOLON)) return true;
-        else tkerr("lipseste ; dupa return");
+        else tkerr("missing ;");
     }
     iTk = start;
 
     if (expr()) {
         if (consume(SEMICOLON)) return true;
-        else tkerr("lipseste ; dupa expresie");
+        else tkerr("missing ;");
     }
     iTk = start;
 
@@ -216,7 +304,7 @@ bool exprAssign() {
     if (exprUnary()) {
         if (consume(ASSIGN)) {
             if (exprAssign()) return true;
-            else tkerr("lipseste expresia dupa =");
+            else tkerr("missing expression after =");
         }
     }
     iTk = start;
@@ -239,7 +327,7 @@ bool exprOrPrim() {
     if (consume(OR)) {
         if (exprAnd()) {
             if (exprOrPrim()) return true;
-        } else tkerr("lipseste expresia dupa ||");
+        } else tkerr("missing expression after ||");
     }
     return true;
 }
@@ -257,7 +345,7 @@ bool exprAndPrim() {
     if (consume(AND)) {
         if (exprEq()) {
             if (exprAndPrim()) return true;
-        } else tkerr("lipseste expresia dupa &&");
+        } else tkerr("missing expression after &&");
     }
     return true;
 }
@@ -275,7 +363,7 @@ bool exprEqPrim() {
     if (consume(EQUAL) || consume(NOTEQ)) {
         if (exprRel()) {
             if (exprEqPrim()) return true;
-        } else tkerr("lipseste expresia dupa == sau !=");
+        } else tkerr("missing expression after == or !=");
     }
     return true;
 }
@@ -293,7 +381,7 @@ bool exprRelPrim() {
     if (consume(LESS) || consume(LESSEQ) || consume(GREATER) || consume(GREATEREQ)) {
         if (exprAdd()) {
             if (exprRelPrim()) return true;
-        } else tkerr("lipseste expresia dupa operatorul relational");
+        } else tkerr("missing expression after relational operator");
     }
     return true;
 }
@@ -311,7 +399,7 @@ bool exprAddPrim() {
     if (consume(ADD) || consume(SUB)) {
         if (exprMul()) {
             if (exprAddPrim()) return true;
-        } else tkerr("lipseste expresia dupa + sau -");
+        } else tkerr("missing expression after + or -");
     }
     return true;
 }
@@ -329,7 +417,7 @@ bool exprMulPrim() {
     if (consume(MUL) || consume(DIV)) {
         if (exprCast()) {
             if (exprMulPrim()) return true;
-        } else tkerr("lipseste expresia dupa * sau /");
+        } else tkerr("missing expression after * or /");
     }
     return true;
 }
@@ -337,12 +425,13 @@ bool exprMulPrim() {
 bool exprCast() {
     Token *start = iTk;
     if (consume(LPAR)) {
-        if (typeBase()) {
-            arrayDecl();
+        Type t;
+        if (typeBase(&t)) {
+            arrayDecl(&t);
             if (consume(RPAR)) {
                 if (exprCast()) return true;
-                else tkerr("lipseste expresia dupa cast");
-            } else tkerr("lipseste ) de la cast");
+                else tkerr("missing expression after cast");
+            } else tkerr("missing )");
         }
     }
     iTk = start;
@@ -356,7 +445,7 @@ bool exprUnary() {
     Token *start = iTk;
     if (consume(SUB) || consume(NOT)) {
         if (exprUnary()) return true;
-        else tkerr("lipseste expresia dupa operator unar");
+        else tkerr("missing expression after unary operator");
     }
     iTk = start;
     if (exprPostfix()) return true;
@@ -379,13 +468,13 @@ bool exprPostfixPrim() {
         if (expr()) {
             if (consume(RBRACKET)) {
                 if (exprPostfixPrim()) return true;
-            } else tkerr("lipseste ] la indexare");
-        } else tkerr("lipseste expresia intre []");
+            } else tkerr("missing ]");
+        } else tkerr("[] cannot be empty");
     }
     if (consume(DOT)) {
         if (consume(ID)) {
             if (exprPostfixPrim()) return true;
-        } else tkerr("lipseste campul dupa .");
+        } else tkerr("missing field after .");
     }
     return true;
 }
@@ -396,11 +485,11 @@ bool exprPrimary() {
         if (consume(LPAR)) {
             if (expr()) {
                 while (consume(COMMA)) {
-                    if (!expr()) tkerr("lipseste expresia dupa , in apelul de functie");
+                    if (!expr()) tkerr("missing expression after ,");
                 }
             }
             if (consume(RPAR)) return true;
-            else tkerr("lipseste ) in apelul de functie");
+            else tkerr("missing )");
         }
         return true;
     }
@@ -409,8 +498,8 @@ bool exprPrimary() {
     if (consume(LPAR)) {
         if (expr()) {
             if (consume(RPAR)) return true;
-            else tkerr("lipseste ) dupa expresie");
-        } else tkerr("expresie invalida dupa (");
+            else tkerr("missing )");
+        } else tkerr("invalid expression after )");
     }
 
     iTk = start;
@@ -418,13 +507,16 @@ bool exprPrimary() {
 }
 
 bool unit() {
+    pushDomain();
     while (true) {
         if (structDef()) {}
         else if (fnDef()) {}
-        else if (varDef()) {}
+        else if (varDef()) {} // Am sters hack-ul tau cu safeAlloc, se intampla acum corect in varDef()
         else break;
     }
     if (consume(END)) {
+        showDomain(symTable, "Global");
+        dropDomain();
         return true;
     }
     return false;
@@ -432,6 +524,6 @@ bool unit() {
 
 void parse(Token *tokens) {
     iTk = tokens;
-    if (!unit()) tkerr("eroare de sintaxa");
+    if (!unit()) tkerr("syntax error");
     printf("syntax ok");
 }

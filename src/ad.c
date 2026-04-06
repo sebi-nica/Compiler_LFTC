@@ -7,6 +7,7 @@
 #include "ad.h"
 
 Domain *symTable=NULL;
+int crtIndent=0;
 
 int typeBaseSize(Type *t){
 	switch(t->tb){
@@ -118,10 +119,13 @@ void showNamedType(Type *t,const char *name){
 	}
 
 void showSymbol(Symbol *s){
+	if(s->kind != SK_PARAM)for(int i=0;i<crtIndent;i++)printf("\t");
 	switch(s->kind){
 			case SK_VAR:
 				showNamedType(&s->type,s->name);
-				if(s->owner){
+				if(s->owner && s->owner->kind == SK_STRUCT){
+					printf(";\t// size=%d, idx=%d\n",typeSize(&s->type),s->varIdx);
+					}else if(s->owner && s->owner->kind == SK_FN){
 					printf(";\t// size=%d, idx=%d\n",typeSize(&s->type),s->varIdx);
 					}else{
 					printf(";\t// size=%d, mem=%p\n",typeSize(&s->type),s->varMem);
@@ -134,26 +138,28 @@ void showSymbol(Symbol *s){
 			case SK_FN:{
 				showNamedType(&s->type,s->name);
 				printf("(");
-				bool next=false;
 				for(Symbol *param=s->fn.params;param;param=param->next){
-					if(next)printf(", ");
 					showSymbol(param);
-					next=true;
+					if(param->next)printf(", ");
 					}
 				printf("){\n");
+				crtIndent++;
 				for(Symbol *local=s->fn.locals;local;local=local->next){
-					printf("\t");
 					showSymbol(local);
 					}
-				printf("\t}\n");
+				crtIndent--;
+				for(int i=0;i<crtIndent;i++)printf("\t");
+				printf("}\n");
 				}break;
 			case SK_STRUCT:{
 				printf("struct %s{\n",s->name);
+				crtIndent++;
 				for(Symbol *m=s->structMembers;m;m=m->next){
-					printf("\t");
 					showSymbol(m);
 					}
-				printf("\t};\t// size=%d\n",typeSize(&s->type));
+				crtIndent--;
+				for(int i=0;i<crtIndent;i++)printf("\t");
+				printf("};\t// size=%d\n",typeSize(&s->type));
 				}break;
 		}
 	}
@@ -163,7 +169,7 @@ void showDomain(Domain *d,const char *name){
 	for(Symbol *s=d->symbols;s;s=s->next){
 		showSymbol(s);
 		}
-	puts("\n");
+	puts("");
 	}
 
 Symbol *findSymbolInDomain(Domain *d,const char *name){

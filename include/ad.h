@@ -1,10 +1,10 @@
 #pragma once
 
-#include "vm.h"
 
 // the domain analysis
 
 struct Symbol;typedef struct Symbol Symbol;
+struct Instr;typedef struct Instr Instr;
 
 typedef enum{		// base type
 	TB_INT,TB_DOUBLE,TB_CHAR,TB_VOID,TB_STRUCT
