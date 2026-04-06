@@ -3,5 +3,7 @@ project(LTFC_lab2 C)
 
 set(CMAKE_C_STANDARD 11)
 
-add_executable(LTFC_lab2 main.c lexer.c utils.c
-        parser.c)
+include_directories(include)
+
+add_executable(LTFC_lab2 src/main.c src/lexer.c src/utils.c
+        src/parser.c)
