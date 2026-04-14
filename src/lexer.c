@@ -120,7 +120,7 @@ Token *tokenize(const char *pch) {
             else err("invalid char: %c", *pch);
             break;
          case '\'': {
-            pch++; // sari peste '\'
+            pch++; // sari peste '
             char char_val;
             if (*pch == '\\') {
                pch++;
@@ -141,41 +141,42 @@ Token *tokenize(const char *pch) {
 
             // strings
          case '"': {
-            pch++;
-            const char *strStart = pch;
-            int max_len = 0;
-
-            // Prima trecere
-            while(*pch != '"' && *pch != '\0') {
-               if(*pch == '\\') pch += 2;
-               else pch++;
-               max_len++;
-            }
-            if(*pch != '"') err("Unterminated string constant");
-
-            // A doua trecere
-            char *text = (char*)malloc(max_len + 1);
-            char *pText = text;
-            pch = strStart;
-
-            while(*pch != '"') {
-               if(*pch == '\\') {
-                  pch++;
-                  *pText++ = get_escape_char(*pch);
-               } else {
-                  *pText++ = *pch;
-               }
                pch++;
+               const char *strStart = pch;
+               int max_len = 0;
+
+               // Prima trecere
+               while(*pch != '"' && *pch != '\0') {
+                  if(*pch == '\\') pch += 2;
+                  else pch++;
+                  max_len++;
+               }
+               if(*pch != '"') err("Unterminated string constant");
+
+               // A doua trecere
+               char *text = (char*)malloc(max_len + 1);
+               char *pText = text;
+               pch = strStart;
+
+               while(*pch != '"') {
+                  if(*pch == '\\') {
+                     pch++;
+                     if (*pch != 'r')
+                        *pText++ = get_escape_char(*pch);
+                  } else {
+                     *pText++ = *pch;
+                  }
+                  pch++;
+               }
+               *pText = '\0';
+               pch++;
+
+               tk = addTk(STRING);
+               tk->text = text;
+               break;
             }
-            *pText = '\0';
-            pch++;
-
-            tk = addTk(STRING);
-            tk->text = text;
-            break;
-
             // dot or double
-            case '.':
+         case '.':
             if(isdigit(pch[1])){
                start = pch++;
                while(isdigit(*pch)) pch++;
@@ -220,11 +221,13 @@ Token *tokenize(const char *pch) {
                if(*pch=='.' || *pch=='e' || *pch=='E'){
                   if(*pch=='.') {
                      pch++;
+                     if (!isdigit(*pch)) err("Unterminated float constant");
                      while(isdigit(*pch)) pch++;
                   }
                   if(*pch=='e' || *pch=='E'){
                      pch++;
                      if(*pch=='+' || *pch=='-') pch++;
+                     if (!isdigit(*pch)) err("Unterminated float constant after exponent");
                      while(isdigit(*pch)) pch++;
                   }
                   char *text = extract(start, pch);
@@ -242,7 +245,6 @@ Token *tokenize(const char *pch) {
          }
       }
    }
-}
 
 void showTokens(const Token *tokens){
 	for(const Token *tk=tokens;tk;tk=tk->next){
@@ -267,7 +269,7 @@ void showTokenNames(const Token *tokens){
       } else if (tk->code == INT) {
          printf(":%d", tk->i);
       } else if (tk->code == DOUBLE) {
-         printf(":%g", tk->d);
+         printf(":%.2f", tk->d);
       }
       printf("\n");
    }
