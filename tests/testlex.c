@@ -9,7 +9,7 @@ int main()
 		i=i+1;
 		}
 	if(4.9==49e2&&0.49E1==2.45*2.0)puts("yes");
-	putc('\'');
+	putc('\n');
 	puts("pentru \" se foloseste \\\"");	// pentru \n
 	puts("testam si tab \n \t xx");
 	return 0;
