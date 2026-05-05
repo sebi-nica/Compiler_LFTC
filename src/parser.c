@@ -70,13 +70,17 @@ bool typeBase(Type *t){
     if(consume(TYPE_DOUBLE)){ t->tb = TB_DOUBLE; return true; }
     if(consume(TYPE_CHAR)){ t->tb = TB_CHAR; return true; }
     if(consume(STRUCT)){
+        Token *tkName = iTk;
         if(consume(ID)){
-            Token *tkName = consumedTk;
-            t->tb = TB_STRUCT;
-            t->s = findSymbol(tkName->text);
-            if(!t->s)tkerr("unknown struct: %s", tkName->text);
-            return true;
+            Token *tkStructName = consumedTk;
+            t->s = findSymbol(tkStructName->text);
+            if(t->s && t->s->kind == SK_STRUCT){
+                t->tb = TB_STRUCT;
+                return true;
+            }
+            iTk = tkName;
         }
+        tkerr("missing struct identifier");
     }
     iTk = start;
     return false;
@@ -125,7 +129,7 @@ bool varDef() {
                             addSymbolToList(&owner->fn.locals, dupSymbol(var));
                             break;
                         case SK_STRUCT:
-                            var->varIdx = typeSize(&owner->type); // PDF: calculeaza byte offset-ul
+                            var->varIdx = typeSize(&owner->type);
                             addSymbolToList(&owner->structMembers, dupSymbol(var));
                             break;
                         default: break;
@@ -135,6 +139,14 @@ bool varDef() {
                 }
                 return true;
             } else tkerr("missing ; in variable declaration");
+
+        } else {
+            // AICI AM ADAUGAT EROAREA SPECIFICA
+            if (owner && owner->kind == SK_STRUCT) {
+                tkerr("variable name missing in struct declaration");
+            } else {
+                tkerr("missing variable name");
+            }
         }
     }
     iTk = start;
@@ -163,6 +175,9 @@ bool structDef() {
                     if (consume(SEMICOLON)) return true;
                     else tkerr("missing ; in struct declaration");
                 } else tkerr("missing } in struct declaration");
+            }
+            else if (varDef()) {
+                tkerr("missing { in struct declaration");
             }
         }
     }
@@ -511,7 +526,7 @@ bool unit() {
     while (true) {
         if (structDef()) {}
         else if (fnDef()) {}
-        else if (varDef()) {} // Am sters hack-ul tau cu safeAlloc, se intampla acum corect in varDef()
+        else if (varDef()) {}
         else break;
     }
     if (consume(END)) {

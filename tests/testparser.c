@@ -2,6 +2,7 @@ struct Pt{
 	int x;
 	int y;
 	};
+
 struct Pt points[10];
 
 double max(double a,double b){
@@ -19,10 +20,9 @@ int len(char s[]){
 void main(){
 	int i;
 	i=10;
-	int 78a;
+	int a;
 	while(i!=0){
-		puti(-w/fwpelf003jf9d[i);
+		puti(-w/fwpelf003jf9d[i]);
 		i=i/2;
 		}
 	}
-	{
