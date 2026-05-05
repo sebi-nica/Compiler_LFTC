@@ -13,7 +13,6 @@ int main(void) {
     //lexer
     buffer = loadFile("../tests/testparser.c");
     tokens = tokenize(buffer);
-    //showTokenNames(tokens);
     parse(tokens);
     free(buffer);
     return 0;

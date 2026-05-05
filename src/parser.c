@@ -78,8 +78,9 @@ bool typeBase(Type *t){
                 t->tb = TB_STRUCT;
                 return true;
             }
-            iTk = tkName;
         }
+        if (consume(ID))
+            tkerr("unknown struct identifier");
         tkerr("missing struct identifier");
     }
     iTk = start;
@@ -94,7 +95,7 @@ bool arrayDecl(Type *t) {
             t->n = 0;
         }
         if (consume(RBRACKET)) return true;
-        else tkerr("missing ] in array declaration");
+        tkerr("missing ] in array declaration");
     }
     return false;
 }
@@ -106,7 +107,7 @@ bool varDef() {
         if (consume(ID)) {
             Token *tkName = consumedTk;
             if (arrayDecl(&t)) {
-                if (t.n == 0) tkerr("a vector variable must have a specified dimension");
+                //if (t.n == 0) tkerr("a vector variable must have a specified dimension");
             }
 
             if (consume(ASSIGN)) {
@@ -140,14 +141,7 @@ bool varDef() {
                 return true;
             } else tkerr("missing ; in variable declaration");
 
-        } else {
-            // AICI AM ADAUGAT EROAREA SPECIFICA
-            if (owner && owner->kind == SK_STRUCT) {
-                tkerr("variable name missing in struct declaration");
-            } else {
-                tkerr("missing variable name");
-            }
-        }
+        } else tkerr("missing variable name");
     }
     iTk = start;
     return false;
@@ -201,7 +195,7 @@ bool fnParam() {
 
             addSymbolToList(&owner->fn.params, dupSymbol(s));
             return true;
-        } else tkerr("missing identifier");
+        } //else tkerr("missing identifier");
     }
     iTk = start;
     return false;
@@ -227,18 +221,21 @@ bool fnDef() {
                 if (consume(VOID)) {
                 } else if (fnParam()) {
                     while (consume(COMMA)) {
-                        if (!fnParam()) tkerr("missing parameter");
+                        if (!fnParam()) tkerr("parameter missing or invalid in function declaration");
                     }
                 }
                 if (consume(RPAR)) {
-                    if (stmCompound(false)) { // Domeniul exista deja pus mai sus
+                    if (stmCompound(false)) {
                         dropDomain();
                         owner = NULL;
                         return true;
                     }
                     tkerr("missing function body");
-                } else tkerr("missing )");
+                } else tkerr("missing ) in function declaration");
             }
+        }
+        else if (consume(LPAR)) {
+            tkerr("missing function name");
         }
     }
     iTk = start;
@@ -375,10 +372,15 @@ bool exprEq() {
 }
 
 bool exprEqPrim() {
-    if (consume(EQUAL) || consume(NOTEQ)) {
+    if (consume(EQUAL)) {
         if (exprRel()) {
             if (exprEqPrim()) return true;
-        } else tkerr("missing expression after == or !=");
+        } else tkerr("missing expression after ==");
+    }
+    else if (consume(NOTEQ)) {
+        if (exprRel()) {
+            if (exprEqPrim()) return true;
+        } else tkerr("missing expression after !=");
     }
     return true;
 }
@@ -393,10 +395,25 @@ bool exprRel() {
 }
 
 bool exprRelPrim() {
-    if (consume(LESS) || consume(LESSEQ) || consume(GREATER) || consume(GREATEREQ)) {
+    if (consume(LESS)) {
         if (exprAdd()) {
             if (exprRelPrim()) return true;
-        } else tkerr("missing expression after relational operator");
+        } else tkerr("missing expression after <");
+    }
+    else if (consume(LESSEQ)) {
+        if (exprAdd()) {
+            if (exprRelPrim()) return true;
+        } else tkerr("missing expression after <=");
+    }
+    else if (consume(GREATER)) {
+        if (exprAdd()) {
+            if (exprRelPrim()) return true;
+        } else tkerr("missing expression after >");
+    }
+    else if (consume(GREATEREQ)) {
+        if (exprAdd()) {
+            if (exprRelPrim()) return true;
+        } else tkerr("missing expression after >=");
     }
     return true;
 }
@@ -411,10 +428,15 @@ bool exprAdd() {
 }
 
 bool exprAddPrim() {
-    if (consume(ADD) || consume(SUB)) {
+    if (consume(ADD)) {
         if (exprMul()) {
             if (exprAddPrim()) return true;
-        } else tkerr("missing expression after + or -");
+        } else tkerr("missing expression after +");
+    }
+    else if (consume(SUB)) {
+        if (exprMul()) {
+            if (exprAddPrim()) return true;
+        } else tkerr("missing expression after -");
     }
     return true;
 }
@@ -432,7 +454,12 @@ bool exprMulPrim() {
     if (consume(MUL) || consume(DIV)) {
         if (exprCast()) {
             if (exprMulPrim()) return true;
-        } else tkerr("missing expression after * or /");
+        } else tkerr("missing expression after *");
+    }
+    else if (consume(DIV)) {
+        if (exprCast()) {
+            if (exprMulPrim()) return true;
+        } else tkerr("missing expression after /");
     }
     return true;
 }
