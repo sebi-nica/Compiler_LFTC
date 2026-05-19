@@ -6,6 +6,7 @@
 #include "../include/utils.h"
 #include "../include/parser.h"
 #include "../include/ad.h"
+#include "../include/at.h"
 
 Token *iTk;
 Token *consumedTk;
@@ -20,25 +21,25 @@ bool fnDef();
 bool fnParam();
 bool stm();
 bool stmCompound(bool newDomain);
-bool expr();
-bool exprAssign();
-bool exprOr();
-bool exprOrPrim();
-bool exprAnd();
-bool exprAndPrim();
-bool exprEq();
-bool exprEqPrim();
-bool exprRel();
-bool exprRelPrim();
-bool exprAdd();
-bool exprAddPrim();
-bool exprMul();
-bool exprMulPrim();
-bool exprCast();
-bool exprUnary();
-bool exprPostfix();
-bool exprPostfixPrim();
-bool exprPrimary();
+bool expr(Ret *r);
+bool exprAssign(Ret *r);
+bool exprOr(Ret *r);
+bool exprOrPrim(Ret *r);
+bool exprAnd(Ret *r);
+bool exprAndPrim(Ret *r);
+bool exprEq(Ret *r);
+bool exprEqPrim(Ret *r);
+bool exprRel(Ret *r);
+bool exprRelPrim(Ret *r);
+bool exprAdd(Ret *r);
+bool exprAddPrim(Ret *r);
+bool exprMul(Ret *r);
+bool exprMulPrim(Ret *r);
+bool exprCast(Ret *r);
+bool exprUnary(Ret *r);
+bool exprPostfix(Ret *r);
+bool exprPostfixPrim(Ret *r);
+bool exprPrimary(Ret *r);
 
 void tkerr(const char *fmt,...){
     fprintf(stderr,"error in line %d: ",iTk->line);
@@ -111,7 +112,8 @@ bool varDef() {
             }
 
             if (consume(ASSIGN)) {
-                if (!expr()) tkerr("missing expression");
+                Ret rExpr;
+                if (!expr(&rExpr)) tkerr("missing expression");
             }
 
             if (consume(SEMICOLON)) {
@@ -259,11 +261,14 @@ bool stmCompound(bool newDomain) {
 
 bool stm() {
     Token *start = iTk;
+    Ret rCond, rExpr;
+
     if (stmCompound(true)) return true;
 
     if (consume(IF)) {
         if (consume(LPAR)) {
-            if (expr()) {
+            if (expr(&rCond)) {
+                if (!canBeScalar(&rCond)) tkerr("the if condition must be a scalar value");
                 if (consume(RPAR)) {
                     if (stm()) {
                         if (consume(ELSE)) {
@@ -279,7 +284,8 @@ bool stm() {
 
     if (consume(WHILE)) {
         if (consume(LPAR)) {
-            if (expr()) {
+            if (expr(&rCond)) {
+                if (!canBeScalar(&rCond)) tkerr("the while condition must be a scalar value");
                 if (consume(RPAR)) {
                     if (stm()) return true;
                     else tkerr("missing while body");
@@ -290,13 +296,22 @@ bool stm() {
     iTk = start;
 
     if (consume(RETURN)) {
-        expr();
-        if (consume(SEMICOLON)) return true;
-        else tkerr("missing ;");
+        if (expr(&rExpr)) {
+            if (owner->type.tb == TB_VOID) tkerr("a void function cannot return a value");
+            if (!canBeScalar(&rExpr)) tkerr("the return value must be a scalar value");
+            if (!convTo(&rExpr.type, &owner->type)) tkerr("cannot convert the return expression type to the function return type");
+
+            if (consume(SEMICOLON)) return true;
+            else tkerr("missing ;");
+        } else {
+            if (owner->type.tb != TB_VOID) tkerr("a non-void function must return a value");
+            if (consume(SEMICOLON)) return true;
+            else tkerr("missing ;");
+        }
     }
     iTk = start;
 
-    if (expr()) {
+    if (expr(&rExpr)) {
         if (consume(SEMICOLON)) return true;
         else tkerr("missing ;");
     }
@@ -307,238 +322,334 @@ bool stm() {
     return false;
 }
 
-bool expr() {
-    return exprAssign();
+bool expr(Ret *r) {
+    return exprAssign(r);
 }
 
-bool exprAssign() {
+bool exprAssign(Ret *r) {
     Token *start = iTk;
-    if (exprUnary()) {
+    Ret rDst;
+    if (exprUnary(&rDst)) {
         if (consume(ASSIGN)) {
-            if (exprAssign()) return true;
-            else tkerr("missing expression after =");
+            if (exprAssign(r)) {
+                if (!rDst.lval) tkerr("the assign destination must be a left-value");
+                if (rDst.ct) tkerr("the assign destination cannot be constant");
+                if (!canBeScalar(&rDst)) tkerr("the assign destination must be scalar");
+                if (!canBeScalar(r)) tkerr("the assign source must be scalar");
+                if (!convTo(&r->type, &rDst.type)) tkerr("the assign source cannot be converted to destination");
+                r->lval = false;
+                r->ct = true;
+                return true;
+            } else tkerr("missing expression after =");
         }
     }
     iTk = start;
-    if (exprOr()) return true;
+    if (exprOr(r)) return true;
 
     iTk = start;
     return false;
 }
 
-bool exprOr() {
+bool exprOr(Ret *r) {
     Token *start = iTk;
-    if (exprAnd()) {
-        if (exprOrPrim()) return true;
+    if (exprAnd(r)) {
+        if (exprOrPrim(r)) return true;
     }
     iTk = start;
     return false;
 }
 
-bool exprOrPrim() {
+bool exprOrPrim(Ret *r) {
     if (consume(OR)) {
-        if (exprAnd()) {
-            if (exprOrPrim()) return true;
+        Ret right;
+        if (exprAnd(&right)) {
+            Type tDst;
+            if (!arithTypeTo(&r->type, &right.type, &tDst)) tkerr("invalid operand type for ||");
+            *r = (Ret){{TB_INT, NULL, -1}, false, true};
+            if (exprOrPrim(r)) return true;
         } else tkerr("missing expression after ||");
     }
     return true;
 }
 
-bool exprAnd() {
+bool exprAnd(Ret *r) {
     Token *start = iTk;
-    if (exprEq()) {
-        if (exprAndPrim()) return true;
+    if (exprEq(r)) {
+        if (exprAndPrim(r)) return true;
     }
     iTk = start;
     return false;
 }
 
-bool exprAndPrim() {
+bool exprAndPrim(Ret *r) {
     if (consume(AND)) {
-        if (exprEq()) {
-            if (exprAndPrim()) return true;
+        Ret right;
+        if (exprEq(&right)) {
+            Type tDst;
+            if (!arithTypeTo(&r->type, &right.type, &tDst)) tkerr("invalid operand type for &&");
+            *r = (Ret){{TB_INT, NULL, -1}, false, true};
+            if (exprAndPrim(r)) return true;
         } else tkerr("missing expression after &&");
     }
     return true;
 }
 
-bool exprEq() {
+bool exprEq(Ret *r) {
     Token *start = iTk;
-    if (exprRel()) {
-        if (exprEqPrim()) return true;
+    if (exprRel(r)) {
+        if (exprEqPrim(r)) return true;
     }
     iTk = start;
     return false;
 }
 
-bool exprEqPrim() {
-    if (consume(EQUAL)) {
-        if (exprRel()) {
-            if (exprEqPrim()) return true;
-        } else tkerr("missing expression after ==");
-    }
-    else if (consume(NOTEQ)) {
-        if (exprRel()) {
-            if (exprEqPrim()) return true;
-        } else tkerr("missing expression after !=");
+bool exprEqPrim(Ret *r) {
+    if (consume(EQUAL) || consume(NOTEQ)) {
+        Token *op = consumedTk;
+        Ret right;
+        if (exprRel(&right)) {
+            Type tDst;
+            if (!arithTypeTo(&r->type, &right.type, &tDst)) {
+                if (op->code == EQUAL) tkerr("invalid operand type for ==");
+                else tkerr("invalid operand type for !=");
+            }
+            *r = (Ret){{TB_INT, NULL, -1}, false, true};
+            if (exprEqPrim(r)) return true;
+        } else {
+            if (op->code == EQUAL) tkerr("missing expression after ==");
+            else tkerr("missing expression after !=");
+        }
     }
     return true;
 }
 
-bool exprRel() {
+bool exprRel(Ret *r) {
     Token *start = iTk;
-    if (exprAdd()) {
-        if (exprRelPrim()) return true;
+    if (exprAdd(r)) {
+        if (exprRelPrim(r)) return true;
     }
     iTk = start;
     return false;
 }
 
-bool exprRelPrim() {
-    if (consume(LESS)) {
-        if (exprAdd()) {
-            if (exprRelPrim()) return true;
-        } else tkerr("missing expression after <");
-    }
-    else if (consume(LESSEQ)) {
-        if (exprAdd()) {
-            if (exprRelPrim()) return true;
-        } else tkerr("missing expression after <=");
-    }
-    else if (consume(GREATER)) {
-        if (exprAdd()) {
-            if (exprRelPrim()) return true;
-        } else tkerr("missing expression after >");
-    }
-    else if (consume(GREATEREQ)) {
-        if (exprAdd()) {
-            if (exprRelPrim()) return true;
-        } else tkerr("missing expression after >=");
+bool exprRelPrim(Ret *r) {
+    if (consume(LESS) || consume(LESSEQ) || consume(GREATER) || consume(GREATEREQ)) {
+        Token *op = consumedTk;
+        Ret right;
+        if (exprAdd(&right)) {
+            Type tDst;
+            if (!arithTypeTo(&r->type, &right.type, &tDst)) {
+                if (op->code == LESS) tkerr("invalid operand type for <");
+                else if (op->code == LESSEQ) tkerr("invalid operand type for <=");
+                else if (op->code == GREATER) tkerr("invalid operand type for >");
+                else if (op->code == GREATEREQ) tkerr("invalid operand type for >=");
+            }
+            *r = (Ret){{TB_INT, NULL, -1}, false, true};
+            if (exprRelPrim(r)) return true;
+        } else {
+            if (op->code == LESS) tkerr("missing expression after <");
+            else if (op->code == LESSEQ) tkerr("missing expression after <=");
+            else if (op->code == GREATER) tkerr("missing expression after >");
+            else if (op->code == GREATEREQ) tkerr("missing expression after >=");
+        }
     }
     return true;
 }
 
-bool exprAdd() {
+bool exprAdd(Ret *r) {
     Token *start = iTk;
-    if (exprMul()) {
-        if (exprAddPrim()) return true;
+    if (exprMul(r)) {
+        if (exprAddPrim(r)) return true;
     }
     iTk = start;
     return false;
 }
 
-bool exprAddPrim() {
-    if (consume(ADD)) {
-        if (exprMul()) {
-            if (exprAddPrim()) return true;
-        } else tkerr("missing expression after +");
-    }
-    else if (consume(SUB)) {
-        if (exprMul()) {
-            if (exprAddPrim()) return true;
-        } else tkerr("missing expression after -");
+bool exprAddPrim(Ret *r) {
+    if (consume(ADD) || consume(SUB)) {
+        Token *op = consumedTk;
+        Ret right;
+        if (exprMul(&right)) {
+            Type tDst;
+            if (!arithTypeTo(&r->type, &right.type, &tDst)) {
+                if (op->code == ADD) tkerr("invalid operand type for +");
+                else tkerr("invalid operand type for -");
+            }
+            *r = (Ret){tDst, false, true};
+            if (exprAddPrim(r)) return true;
+        } else {
+            if (op->code == ADD) tkerr("missing expression after +");
+            else tkerr("missing expression after -");
+        }
     }
     return true;
 }
 
-bool exprMul() {
+bool exprMul(Ret *r) {
     Token *start = iTk;
-    if (exprCast()) {
-        if (exprMulPrim()) return true;
+    if (exprCast(r)) {
+        if (exprMulPrim(r)) return true;
     }
     iTk = start;
     return false;
 }
 
-bool exprMulPrim() {
+bool exprMulPrim(Ret *r) {
     if (consume(MUL) || consume(DIV)) {
-        if (exprCast()) {
-            if (exprMulPrim()) return true;
-        } else tkerr("missing expression after *");
-    }
-    else if (consume(DIV)) {
-        if (exprCast()) {
-            if (exprMulPrim()) return true;
-        } else tkerr("missing expression after /");
+        Token *op = consumedTk;
+        Ret right;
+        if (exprCast(&right)) {
+            Type tDst;
+            if (!arithTypeTo(&r->type, &right.type, &tDst)) {
+                if (op->code == MUL) tkerr("invalid operand type for *");
+                else tkerr("invalid operand type for /");
+            }
+            *r = (Ret){tDst, false, true};
+            if (exprMulPrim(r)) return true;
+        } else {
+            if (op->code == MUL) tkerr("missing expression after *");
+            else tkerr("missing expression after /");
+        }
     }
     return true;
 }
 
-bool exprCast() {
+bool exprCast(Ret *r) {
     Token *start = iTk;
     if (consume(LPAR)) {
         Type t;
+        Ret op;
         if (typeBase(&t)) {
             arrayDecl(&t);
             if (consume(RPAR)) {
-                if (exprCast()) return true;
-                else tkerr("missing expression after cast");
+                if (exprCast(&op)) {
+                    if (t.tb == TB_STRUCT) tkerr("cannot convert to a struct type");
+                    if (op.type.tb == TB_STRUCT) tkerr("cannot convert a struct");
+                    if (op.type.n >= 0 && t.n < 0) tkerr("an array can be converted only to another array");
+                    if (op.type.n < 0 && t.n >= 0) tkerr("a scalar can be converted only to another scalar");
+
+                    *r = (Ret){t, false, true};
+                    return true;
+                } else tkerr("missing expression after cast");
             } else tkerr("missing )");
         }
     }
     iTk = start;
-    if (exprUnary()) return true;
+    if (exprUnary(r)) return true;
 
     iTk = start;
     return false;
 }
 
-bool exprUnary() {
+bool exprUnary(Ret *r) {
     Token *start = iTk;
     if (consume(SUB) || consume(NOT)) {
-        if (exprUnary()) return true;
-        else tkerr("missing expression after unary operator");
+        if (exprUnary(r)) {
+            if (!canBeScalar(r)) tkerr("unary - or ! must have a scalar operand");
+            r->lval = false;
+            r->ct = true;
+            return true;
+        } else tkerr("missing expression after unary operator");
     }
     iTk = start;
-    if (exprPostfix()) return true;
+    if (exprPostfix(r)) return true;
 
     iTk = start;
     return false;
 }
 
-bool exprPostfix() {
+bool exprPostfix(Ret *r) {
     Token *start = iTk;
-    if (exprPrimary()) {
-        if (exprPostfixPrim()) return true;
+    if (exprPrimary(r)) {
+        if (exprPostfixPrim(r)) return true;
     }
     iTk = start;
     return false;
 }
 
-bool exprPostfixPrim() {
+bool exprPostfixPrim(Ret *r) {
     if (consume(LBRACKET)) {
-        if (expr()) {
+        Ret idx;
+        if (expr(&idx)) {
             if (consume(RBRACKET)) {
-                if (exprPostfixPrim()) return true;
+                if (r->type.n < 0) tkerr("only an array can be indexed");
+                Type tInt = {TB_INT, NULL, -1};
+                if (!convTo(&idx.type, &tInt)) tkerr("the index is not convertible to int");
+                r->type.n = -1;
+                r->lval = true;
+                r->ct = false;
+                if (exprPostfixPrim(r)) return true;
             } else tkerr("missing ]");
         } else tkerr("[] cannot be empty");
     }
     if (consume(DOT)) {
         if (consume(ID)) {
-            if (exprPostfixPrim()) return true;
+            Token *tkName = consumedTk;
+            if (r->type.tb != TB_STRUCT) tkerr("a field can only be selected from a struct");
+            Symbol *s = findSymbolInList(r->type.s->structMembers, tkName->text);
+            if (!s) tkerr("the structure %s does not have a field %s", r->type.s->name, tkName->text);
+            *r = (Ret){s->type, true, s->type.n >= 0};
+            if (exprPostfixPrim(r)) return true;
         } else tkerr("missing field after .");
     }
     return true;
 }
 
-bool exprPrimary() {
+bool exprPrimary(Ret *r) {
     Token *start = iTk;
     if (consume(ID)) {
+        Token *tkName = consumedTk;
+        Symbol *s = findSymbol(tkName->text);
+        if (!s) tkerr("undefined id: %s", tkName->text);
+
         if (consume(LPAR)) {
-            if (expr()) {
+            if (s->kind != SK_FN) tkerr("only a function can be called");
+            Ret rArg;
+            Symbol *param = s->fn.params;
+
+            if (expr(&rArg)) {
+                if (!param) tkerr("too many arguments in function call");
+                if (!convTo(&rArg.type, &param->type)) tkerr("in call, cannot convert the argument type to the parameter type");
+                param = param->next;
                 while (consume(COMMA)) {
-                    if (!expr()) tkerr("missing expression after ,");
+                    if (!expr(&rArg)) tkerr("missing expression after ,");
+                    if (!param) tkerr("too many arguments in function call");
+                    if (!convTo(&rArg.type, &param->type)) tkerr("in call, cannot convert the argument type to the parameter type");
+                    param = param->next;
                 }
             }
-            if (consume(RPAR)) return true;
+            if (consume(RPAR)) {
+                if (param) tkerr("too few arguments in function call");
+                *r = (Ret){s->type, false, true};
+                return true;
+            }
             else tkerr("missing )");
         }
+
+        if (s->kind == SK_FN) tkerr("a function can only be called");
+        *r = (Ret){s->type, true, s->type.n >= 0};
         return true;
     }
-    if (consume(INT) || consume(DOUBLE) || consume(CHAR) || consume(STRING)) return true;
+
+    if (consume(INT)) {
+        *r = (Ret){{TB_INT, NULL, -1}, false, true};
+        return true;
+    }
+    if (consume(DOUBLE)) {
+        *r = (Ret){{TB_DOUBLE, NULL, -1}, false, true};
+        return true;
+    }
+    if (consume(CHAR)) {
+        *r = (Ret){{TB_CHAR, NULL, -1}, false, true};
+        return true;
+    }
+    if (consume(STRING)) {
+        *r = (Ret){{TB_CHAR, NULL, 0}, false, true};
+        return true;
+    }
 
     if (consume(LPAR)) {
-        if (expr()) {
+        if (expr(r)) {
             if (consume(RPAR)) return true;
             else tkerr("missing )");
         } else tkerr("invalid expression after )");

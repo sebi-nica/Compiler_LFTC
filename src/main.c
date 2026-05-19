@@ -11,7 +11,7 @@ int main(void) {
     Token *tokens;
 
     //lexer
-    buffer = loadFile("../tests/testparser.c");
+    buffer = loadFile("../tests/testat.c");
     tokens = tokenize(buffer);
     parse(tokens);
     free(buffer);
