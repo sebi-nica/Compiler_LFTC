@@ -108,7 +108,7 @@ bool varDef() {
         if (consume(ID)) {
             Token *tkName = consumedTk;
             if (arrayDecl(&t)) {
-                //if (t.n == 0) tkerr("a vector variable must have a specified dimension");
+                if (t.n == 0) tkerr("a vector variable must have a specified dimension");
             }
 
             if (consume(ASSIGN)) {
@@ -197,7 +197,7 @@ bool fnParam() {
 
             addSymbolToList(&owner->fn.params, dupSymbol(s));
             return true;
-        } //else tkerr("missing identifier");
+        } else tkerr("missing identifier");
     }
     iTk = start;
     return false;
@@ -298,9 +298,8 @@ bool stm() {
     if (consume(RETURN)) {
         if (expr(&rExpr)) {
             if (owner->type.tb == TB_VOID) tkerr("a void function cannot return a value");
-            if (!canBeScalar(&rExpr)) tkerr("the return value must be a scalar value");
+            if (!canBeScalar(&rExpr))tkerr("the return value must be a scalar value");
             if (!convTo(&rExpr.type, &owner->type)) tkerr("cannot convert the return expression type to the function return type");
-
             if (consume(SEMICOLON)) return true;
             else tkerr("missing ;");
         } else {
@@ -335,8 +334,8 @@ bool exprAssign(Ret *r) {
                 if (!rDst.lval) tkerr("the assign destination must be a left-value");
                 if (rDst.ct) tkerr("the assign destination cannot be constant");
                 if (!canBeScalar(&rDst)) tkerr("the assign destination must be scalar");
-                if (!canBeScalar(r)) tkerr("the assign source must be scalar");
                 if (!convTo(&r->type, &rDst.type)) tkerr("the assign source cannot be converted to destination");
+                if (!canBeScalar(r)) tkerr("the assign source must be scalar");
                 r->lval = false;
                 r->ct = true;
                 return true;
