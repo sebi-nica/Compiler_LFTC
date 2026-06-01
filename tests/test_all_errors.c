@@ -21,6 +21,7 @@ int arr[5];
 
 
 void f(char text[], int i, char ch){
+	x = (int) d;
 }
 
 int h(int x, int y){
@@ -83,10 +84,6 @@ int h(int x, int y){
 // int err12(){ return a; }
 // Expected: AT: cannot convert the return expression type to the function return type
 
-// ============================================================
-// AT ERRORS - exprAssign (5)
-// ============================================================
-
 // --- ERR13: AT: assign destination must be left-value ---
 // void err13(){ 3 = x; }
 // Expected: AT: the assign destination must be a left-value
@@ -95,21 +92,9 @@ int h(int x, int y){
 // void err14(){ v = v; }
 // Expected: AT: the assign destination cannot be constant
 
-// --- ERR15: AT: assign destination must be scalar ---
-// (hard to trigger - array/void can't be lval easily)
-// NOTE: this error is guarded by lval/ct checks first
-
-// --- ERR16: AT: assign source must be scalar ---
-// (hard to trigger - most expressions are scalar)
-// NOTE: this error is guarded by other checks first
-
 // --- ERR17: AT: assign source cannot be converted ---
 // void err17(){ x = a; }
 // Expected: AT: the assign source cannot be converted to destination
-
-// ============================================================
-// AT ERRORS - binary operators (6)
-// ============================================================
 
 // --- ERR18: AT: invalid operand type for || ---
 // void err18(){ x = a || 1; }
@@ -135,10 +120,6 @@ int h(int x, int y){
 // void err23(){ x = a * 1; }
 // Expected: AT: invalid operand type for *
 
-// ============================================================
-// AT ERRORS - exprCast (4)
-// ============================================================
-
 // --- ERR24: AT: cannot convert to a struct type ---
 // void err24(){ x = (struct S)1; }
 // Expected: AT: cannot convert to a struct type
@@ -148,24 +129,16 @@ int h(int x, int y){
 // Expected: AT: cannot convert a struct
 
 // --- ERR26: AT: array can only be converted to another array ---
-void err26(){ x = arr; }
+// void err26(){ x = (int)arr; }
 // Expected: AT: an array can be converted only to another array
 
 // --- ERR27: AT: scalar can only be converted to another scalar ---
 // void err27(){ d = (double[])d; }
 // Expected: AT: a scalar can be converted only to another scalar
 
-// ============================================================
-// AT ERRORS - exprUnary (1)
-// ============================================================
-
 // --- ERR28: AT: unary operator must have scalar operand ---
 // void err28(){ x = -v; }
 // Expected: AT: unary - must have a scalar operand
-
-// ============================================================
-// AT ERRORS - exprPostfix (4)
-// ============================================================
 
 // --- ERR29: AT: only an array can be indexed ---
 // void err29(){ x = ch[0]; }

@@ -5,15 +5,22 @@
 #include "lexer.h"
 #include "utils.h"
 #include "parser.h"
+#include "vm.h"
 
 int main(void) {
     char* buffer;
     Token *tokens;
 
-    //lexer
-    buffer = loadFile("../tests/test_all_errors.c");
+    buffer = loadFile("../tests/testgc.c");
     tokens = tokenize(buffer);
+
+    pushDomain();
+    vmInit();
+
     parse(tokens);
+
+    dropDomain();
+
     free(buffer);
     return 0;
 }

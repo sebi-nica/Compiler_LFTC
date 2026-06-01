@@ -7,6 +7,8 @@
 #include "../include/parser.h"
 #include "../include/ad.h"
 #include "../include/at.h"
+#include "../include/vm.h"
+#include "../include/gc.h"
 
 Token *iTk;
 Token *consumedTk;
@@ -205,6 +207,7 @@ bool fnParam() {
 
 bool fnDef() {
     Token *start = iTk;
+    Instr *startInstr = owner ? lastInstr(owner->fn.instr) : NULL;
     Type t;
     if (typeBase(&t) || consume(VOID)) {
         if (consumedTk->code == VOID) {
@@ -214,11 +217,13 @@ bool fnDef() {
         if (consume(ID)) {
             Token *tkName = consumedTk;
             if (consume(LPAR)) {
-                if(findSymbolInDomain(symTable, tkName->text))tkerr("symbol reassigned: %s", tkName->text);
+                if(findSymbolInDomain(symTable, tkName->text)) tkerr("symbol reassigned: %s", tkName->text);
                 Symbol *fn = addSymbolToDomain(symTable, newSymbol(tkName->text, SK_FN));
                 fn->type = t;
                 owner = fn;
                 pushDomain();
+
+                addInstr(&fn->fn.instr, OP_ENTER); // GC
 
                 if (consume(VOID)) {
                 } else if (fnParam()) {
@@ -228,6 +233,10 @@ bool fnDef() {
                 }
                 if (consume(RPAR)) {
                     if (stmCompound(false)) {
+                        fn->fn.instr->arg.i = symbolsLen(fn->fn.locals); // GC
+                        if (fn->type.tb == TB_VOID) {
+                            addInstrWithInt(&fn->fn.instr, OP_RET_VOID, symbolsLen(fn->fn.params)); // GC
+                        }
                         dropDomain();
                         owner = NULL;
                         return true;
@@ -241,11 +250,13 @@ bool fnDef() {
         }
     }
     iTk = start;
+    if (owner) delInstrAfter(startInstr);
     return false;
 }
 
 bool stmCompound(bool newDomain) {
     Token *start = iTk;
+    Instr *startInstr = owner ? lastInstr(owner->fn.instr) : NULL;
     if (consume(LACC)) {
         if(newDomain) pushDomain();
         while (varDef() || stm()) {}
@@ -256,11 +267,13 @@ bool stmCompound(bool newDomain) {
         else tkerr("missing }");
     }
     iTk = start;
+    if (owner) delInstrAfter(startInstr);
     return false;
 }
 
 bool stm() {
     Token *start = iTk;
+    Instr *startInstr = owner ? lastInstr(owner->fn.instr) : NULL;
     Ret rCond, rExpr;
 
     if (stmCompound(true)) return true;
@@ -269,10 +282,23 @@ bool stm() {
         if (consume(LPAR)) {
             if (expr(&rCond)) {
                 if (!canBeScalar(&rCond)) tkerr("the if condition must be a scalar value");
+
+                addRVal(&owner->fn.instr, rCond.lval, &rCond.type); // GC
+                Type intType = {TB_INT, NULL, -1}; // GC
+                insertConvIfNeeded(lastInstr(owner->fn.instr), &rCond.type, &intType); // GC
+                Instr *ifJF = addInstr(&owner->fn.instr, OP_JF); // GC
+
                 if (consume(RPAR)) {
                     if (stm()) {
                         if (consume(ELSE)) {
+                            Instr *ifJMP = addInstr(&owner->fn.instr, OP_JMP); // GC
+                            ifJF->arg.instr = addInstr(&owner->fn.instr, OP_NOP); // GC
+
                             if (!stm()) tkerr("missing else body");
+
+                            ifJMP->arg.instr = addInstr(&owner->fn.instr, OP_NOP); // GC
+                        } else {
+                            ifJF->arg.instr = addInstr(&owner->fn.instr, OP_NOP); // GC
                         }
                         return true;
                     } else tkerr("missing if body");
@@ -281,40 +307,63 @@ bool stm() {
         } else tkerr("missing (");
     }
     iTk = start;
+    if (owner) delInstrAfter(startInstr);
 
     if (consume(WHILE)) {
+        Instr *beforeWhileCond = lastInstr(owner->fn.instr); // GC
         if (consume(LPAR)) {
             if (expr(&rCond)) {
                 if (!canBeScalar(&rCond)) tkerr("the while condition must be a scalar value");
+
+                addRVal(&owner->fn.instr, rCond.lval, &rCond.type); // GC
+                Type intType = {TB_INT, NULL, -1}; // GC
+                insertConvIfNeeded(lastInstr(owner->fn.instr), &rCond.type, &intType); // GC
+                Instr *whileJF = addInstr(&owner->fn.instr, OP_JF); // GC
+
                 if (consume(RPAR)) {
-                    if (stm()) return true;
-                    else tkerr("missing while body");
+                    if (stm()) {
+                        addInstr(&owner->fn.instr, OP_JMP)->arg.instr = beforeWhileCond ? beforeWhileCond->next : owner->fn.instr; // GC
+                        whileJF->arg.instr = addInstr(&owner->fn.instr, OP_NOP); // GC
+                        return true;
+                    } else tkerr("missing while body");
                 } else tkerr("missing )");
             } else tkerr("invalid while condition");
         } else tkerr("missing (");
     }
     iTk = start;
+    if (owner) delInstrAfter(startInstr);
 
     if (consume(RETURN)) {
         if (expr(&rExpr)) {
             if (owner->type.tb == TB_VOID) tkerr("a void function cannot return a value");
-            if (!canBeScalar(&rExpr))tkerr("the return value must be a scalar value");
+            if (!canBeScalar(&rExpr)) tkerr("the return value must be a scalar value");
             if (!convTo(&rExpr.type, &owner->type)) tkerr("cannot convert the return expression type to the function return type");
+
+            addRVal(&owner->fn.instr, rExpr.lval, &rExpr.type); // GC
+            insertConvIfNeeded(lastInstr(owner->fn.instr), &rExpr.type, &owner->type); // GC
+            addInstrWithInt(&owner->fn.instr, OP_RET, symbolsLen(owner->fn.params)); // GC
+
             if (consume(SEMICOLON)) return true;
             else tkerr("missing ;");
         } else {
             if (owner->type.tb != TB_VOID) tkerr("a non-void function must return a value");
+
+            addInstrWithInt(&owner->fn.instr, OP_RET_VOID, symbolsLen(owner->fn.params)); // GC
+
             if (consume(SEMICOLON)) return true;
             else tkerr("missing ;");
         }
     }
     iTk = start;
+    if (owner) delInstrAfter(startInstr);
 
     if (expr(&rExpr)) {
+        if (rExpr.type.tb != TB_VOID) addInstr(&owner->fn.instr, OP_DROP); // GC
         if (consume(SEMICOLON)) return true;
         else tkerr("missing ;");
     }
     iTk = start;
+    if (owner) delInstrAfter(startInstr);
 
     if (consume(SEMICOLON)) return true;
 
@@ -327,6 +376,7 @@ bool expr(Ret *r) {
 
 bool exprAssign(Ret *r) {
     Token *start = iTk;
+    Instr *startInstr = owner ? lastInstr(owner->fn.instr) : NULL;
     Ret rDst;
     if (exprUnary(&rDst)) {
         if (consume(ASSIGN)) {
@@ -338,23 +388,36 @@ bool exprAssign(Ret *r) {
                 if (!canBeScalar(r)) tkerr("the assign source must be scalar");
                 r->lval = false;
                 r->ct = true;
+
+                addRVal(&owner->fn.instr, r->lval, &r->type); // GC
+                insertConvIfNeeded(lastInstr(owner->fn.instr), &r->type, &rDst.type); // GC
+                switch(rDst.type.tb){
+                    case TB_INT: addInstr(&owner->fn.instr, OP_STORE_I); break;
+                    case TB_DOUBLE: addInstr(&owner->fn.instr, OP_STORE_F); break;
+                }
+
                 return true;
             } else tkerr("missing expression after =");
         }
     }
     iTk = start;
+    if (owner) delInstrAfter(startInstr);
+
     if (exprOr(r)) return true;
 
     iTk = start;
+    if (owner) delInstrAfter(startInstr);
     return false;
 }
 
 bool exprOr(Ret *r) {
     Token *start = iTk;
+    Instr *startInstr = owner ? lastInstr(owner->fn.instr) : NULL;
     if (exprAnd(r)) {
         if (exprOrPrim(r)) return true;
     }
     iTk = start;
+    if (owner) delInstrAfter(startInstr);
     return false;
 }
 
@@ -373,10 +436,12 @@ bool exprOrPrim(Ret *r) {
 
 bool exprAnd(Ret *r) {
     Token *start = iTk;
+    Instr *startInstr = owner ? lastInstr(owner->fn.instr) : NULL;
     if (exprEq(r)) {
         if (exprAndPrim(r)) return true;
     }
     iTk = start;
+    if (owner) delInstrAfter(startInstr);
     return false;
 }
 
@@ -395,10 +460,12 @@ bool exprAndPrim(Ret *r) {
 
 bool exprEq(Ret *r) {
     Token *start = iTk;
+    Instr *startInstr = owner ? lastInstr(owner->fn.instr) : NULL;
     if (exprRel(r)) {
         if (exprEqPrim(r)) return true;
     }
     iTk = start;
+    if (owner) delInstrAfter(startInstr);
     return false;
 }
 
@@ -424,16 +491,21 @@ bool exprEqPrim(Ret *r) {
 
 bool exprRel(Ret *r) {
     Token *start = iTk;
+    Instr *startInstr = owner ? lastInstr(owner->fn.instr) : NULL;
     if (exprAdd(r)) {
         if (exprRelPrim(r)) return true;
     }
     iTk = start;
+    if (owner) delInstrAfter(startInstr);
     return false;
 }
 
 bool exprRelPrim(Ret *r) {
     if (consume(LESS) || consume(LESSEQ) || consume(GREATER) || consume(GREATEREQ)) {
         Token *op = consumedTk;
+        Instr *lastLeft = owner ? lastInstr(owner->fn.instr) : NULL; // GC
+        addRVal(&owner->fn.instr, r->lval, &r->type); // GC
+
         Ret right;
         if (exprAdd(&right)) {
             Type tDst;
@@ -443,6 +515,20 @@ bool exprRelPrim(Ret *r) {
                 else if (op->code == GREATER) tkerr("invalid operand type for >");
                 else if (op->code == GREATEREQ) tkerr("invalid operand type for >=");
             }
+
+            addRVal(&owner->fn.instr, right.lval, &right.type); // GC
+            insertConvIfNeeded(lastLeft, &r->type, &tDst); // GC
+            insertConvIfNeeded(lastInstr(owner->fn.instr), &right.type, &tDst); // GC
+
+            switch(op->code) {
+                case LESS:
+                    switch(tDst.tb){
+                        case TB_INT: addInstr(&owner->fn.instr, OP_LESS_I); break;
+                        case TB_DOUBLE: addInstr(&owner->fn.instr, OP_LESS_F); break;
+                    }
+                    break;
+            }
+
             *r = (Ret){{TB_INT, NULL, -1}, false, true};
             if (exprRelPrim(r)) return true;
         } else {
@@ -457,16 +543,21 @@ bool exprRelPrim(Ret *r) {
 
 bool exprAdd(Ret *r) {
     Token *start = iTk;
+    Instr *startInstr = owner ? lastInstr(owner->fn.instr) : NULL;
     if (exprMul(r)) {
         if (exprAddPrim(r)) return true;
     }
     iTk = start;
+    if (owner) delInstrAfter(startInstr);
     return false;
 }
 
 bool exprAddPrim(Ret *r) {
     if (consume(ADD) || consume(SUB)) {
         Token *op = consumedTk;
+        Instr *lastLeft = owner ? lastInstr(owner->fn.instr) : NULL; // GC
+        addRVal(&owner->fn.instr, r->lval, &r->type); // GC
+
         Ret right;
         if (exprMul(&right)) {
             Type tDst;
@@ -474,6 +565,26 @@ bool exprAddPrim(Ret *r) {
                 if (op->code == ADD) tkerr("invalid operand type for +");
                 else tkerr("invalid operand type for -");
             }
+
+            addRVal(&owner->fn.instr, right.lval, &right.type); // GC
+            insertConvIfNeeded(lastLeft, &r->type, &tDst); // GC
+            insertConvIfNeeded(lastInstr(owner->fn.instr), &right.type, &tDst); // GC
+
+            switch(op->code) {
+                case ADD:
+                    switch(tDst.tb){
+                        case TB_INT: addInstr(&owner->fn.instr, OP_ADD_I); break;
+                        case TB_DOUBLE: addInstr(&owner->fn.instr, OP_ADD_F); break;
+                    }
+                    break;
+                case SUB:
+                    switch(tDst.tb){
+                        case TB_INT: addInstr(&owner->fn.instr, OP_SUB_I); break;
+                        case TB_DOUBLE: addInstr(&owner->fn.instr, OP_SUB_F); break;
+                    }
+                    break;
+            }
+
             *r = (Ret){tDst, false, true};
             if (exprAddPrim(r)) return true;
         } else {
@@ -486,16 +597,21 @@ bool exprAddPrim(Ret *r) {
 
 bool exprMul(Ret *r) {
     Token *start = iTk;
+    Instr *startInstr = owner ? lastInstr(owner->fn.instr) : NULL;
     if (exprCast(r)) {
         if (exprMulPrim(r)) return true;
     }
     iTk = start;
+    if (owner) delInstrAfter(startInstr);
     return false;
 }
 
 bool exprMulPrim(Ret *r) {
     if (consume(MUL) || consume(DIV)) {
         Token *op = consumedTk;
+        Instr *lastLeft = owner ? lastInstr(owner->fn.instr) : NULL; // GC
+        addRVal(&owner->fn.instr, r->lval, &r->type); // GC
+
         Ret right;
         if (exprCast(&right)) {
             Type tDst;
@@ -503,6 +619,26 @@ bool exprMulPrim(Ret *r) {
                 if (op->code == MUL) tkerr("invalid operand type for *");
                 else tkerr("invalid operand type for /");
             }
+
+            addRVal(&owner->fn.instr, right.lval, &right.type); // GC
+            insertConvIfNeeded(lastLeft, &r->type, &tDst); // GC
+            insertConvIfNeeded(lastInstr(owner->fn.instr), &right.type, &tDst); // GC
+
+            switch(op->code) {
+                case MUL:
+                    switch(tDst.tb){
+                        case TB_INT: addInstr(&owner->fn.instr, OP_MUL_I); break;
+                        case TB_DOUBLE: addInstr(&owner->fn.instr, OP_MUL_F); break;
+                    }
+                    break;
+                case DIV:
+                    switch(tDst.tb){
+                        case TB_INT: addInstr(&owner->fn.instr, OP_DIV_I); break;
+                        case TB_DOUBLE: addInstr(&owner->fn.instr, OP_DIV_F); break;
+                    }
+                    break;
+            }
+
             *r = (Ret){tDst, false, true};
             if (exprMulPrim(r)) return true;
         } else {
@@ -515,6 +651,7 @@ bool exprMulPrim(Ret *r) {
 
 bool exprCast(Ret *r) {
     Token *start = iTk;
+    Instr *startInstr = owner ? lastInstr(owner->fn.instr) : NULL;
     if (consume(LPAR)) {
         Type t;
         Ret op;
@@ -534,14 +671,17 @@ bool exprCast(Ret *r) {
         }
     }
     iTk = start;
+    if (owner) delInstrAfter(startInstr);
     if (exprUnary(r)) return true;
 
     iTk = start;
+    if (owner) delInstrAfter(startInstr);
     return false;
 }
 
 bool exprUnary(Ret *r) {
     Token *start = iTk;
+    Instr *startInstr = owner ? lastInstr(owner->fn.instr) : NULL;
     if (consume(SUB) || consume(NOT)) {
         if (exprUnary(r)) {
             if (!canBeScalar(r)) tkerr("unary - or ! must have a scalar operand");
@@ -551,18 +691,22 @@ bool exprUnary(Ret *r) {
         } else tkerr("missing expression after unary operator");
     }
     iTk = start;
+    if (owner) delInstrAfter(startInstr);
     if (exprPostfix(r)) return true;
 
     iTk = start;
+    if (owner) delInstrAfter(startInstr);
     return false;
 }
 
 bool exprPostfix(Ret *r) {
     Token *start = iTk;
+    Instr *startInstr = owner ? lastInstr(owner->fn.instr) : NULL;
     if (exprPrimary(r)) {
         if (exprPostfixPrim(r)) return true;
     }
     iTk = start;
+    if (owner) delInstrAfter(startInstr);
     return false;
 }
 
@@ -596,6 +740,7 @@ bool exprPostfixPrim(Ret *r) {
 
 bool exprPrimary(Ret *r) {
     Token *start = iTk;
+    Instr *startInstr = owner ? lastInstr(owner->fn.instr) : NULL;
     if (consume(ID)) {
         Token *tkName = consumedTk;
         Symbol *s = findSymbol(tkName->text);
@@ -609,17 +754,32 @@ bool exprPrimary(Ret *r) {
             if (expr(&rArg)) {
                 if (!param) tkerr("too many arguments in function call");
                 if (!convTo(&rArg.type, &param->type)) tkerr("in call, cannot convert the argument type to the parameter type");
+
+                addRVal(&owner->fn.instr, rArg.lval, &rArg.type); // GC
+                insertConvIfNeeded(lastInstr(owner->fn.instr), &rArg.type, &param->type); // GC
+
                 param = param->next;
                 while (consume(COMMA)) {
                     if (!expr(&rArg)) tkerr("missing expression after ,");
                     if (!param) tkerr("too many arguments in function call");
                     if (!convTo(&rArg.type, &param->type)) tkerr("in call, cannot convert the argument type to the parameter type");
+
+                    addRVal(&owner->fn.instr, rArg.lval, &rArg.type); // GC
+                    insertConvIfNeeded(lastInstr(owner->fn.instr), &rArg.type, &param->type); // GC
+
                     param = param->next;
                 }
             }
             if (consume(RPAR)) {
                 if (param) tkerr("too few arguments in function call");
                 *r = (Ret){s->type, false, true};
+
+                if (s->fn.extFnPtr) {
+                    addInstr(&owner->fn.instr, OP_CALL_EXT)->arg.extFnPtr = s->fn.extFnPtr; // GC
+                } else {
+                    addInstr(&owner->fn.instr, OP_CALL)->arg.instr = s->fn.instr; // GC
+                }
+
                 return true;
             }
             else tkerr("missing )");
@@ -627,15 +787,37 @@ bool exprPrimary(Ret *r) {
 
         if (s->kind == SK_FN) tkerr("a function can only be called");
         *r = (Ret){s->type, true, s->type.n >= 0};
+
+        if (s->kind == SK_VAR) {
+            if (s->owner == NULL) {
+                addInstr(&owner->fn.instr, OP_ADDR)->arg.p = s->varMem; // GC
+            } else {
+                switch (s->type.tb) {
+                    case TB_INT: addInstrWithInt(&owner->fn.instr, OP_FPADDR_I, s->varIdx + 1); break; // GC
+                    case TB_DOUBLE: addInstrWithInt(&owner->fn.instr, OP_FPADDR_F, s->varIdx + 1); break; // GC
+                }
+            }
+        }
+        if (s->kind == SK_PARAM) {
+            switch (s->type.tb) {
+                case TB_INT:
+                    addInstrWithInt(&owner->fn.instr, OP_FPADDR_I, s->paramIdx - symbolsLen(s->owner->fn.params) - 1); break; // GC
+                case TB_DOUBLE:
+                    addInstrWithInt(&owner->fn.instr, OP_FPADDR_F, s->paramIdx - symbolsLen(s->owner->fn.params) - 1); break; // GC
+            }
+        }
+
         return true;
     }
 
     if (consume(INT)) {
         *r = (Ret){{TB_INT, NULL, -1}, false, true};
+        addInstrWithInt(&owner->fn.instr, OP_PUSH_I, consumedTk->i); // GC
         return true;
     }
     if (consume(DOUBLE)) {
         *r = (Ret){{TB_DOUBLE, NULL, -1}, false, true};
+        addInstrWithDouble(&owner->fn.instr, OP_PUSH_F, consumedTk->d); // GC
         return true;
     }
     if (consume(CHAR)) {
@@ -651,10 +833,11 @@ bool exprPrimary(Ret *r) {
         if (expr(r)) {
             if (consume(RPAR)) return true;
             else tkerr("missing )");
-        } else tkerr("invalid expression after )");
+        }
     }
 
     iTk = start;
+    if (owner) delInstrAfter(startInstr);
     return false;
 }
 
@@ -668,7 +851,6 @@ bool unit() {
     }
     if (consume(END)) {
         showDomain(symTable, "Global");
-        dropDomain();
         return true;
     }
     return false;
@@ -677,5 +859,12 @@ bool unit() {
 void parse(Token *tokens) {
     iTk = tokens;
     if (!unit()) tkerr("syntax error");
-    printf("syntax ok");
+    printf("syntax ok\n");
+    Symbol *symMain = findSymbolInDomain(symTable, "main");
+    if (!symMain) tkerr("missing main function");
+
+    Instr *entryCode = NULL;
+    addInstr(&entryCode, OP_CALL)->arg.instr = symMain->fn.instr;
+    addInstr(&entryCode, OP_HALT);
+    run(entryCode);
 }
