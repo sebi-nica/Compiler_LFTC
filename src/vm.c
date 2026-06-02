@@ -304,6 +304,7 @@ Instr *genTestProgram(){
 	return code;
 	}
 
+
 Instr *genTestProgramDouble(){
 	Instr *code=NULL;
 	addInstrWithDouble(&code,OP_PUSH_F,2.0);
@@ -328,3 +329,36 @@ Instr *genTestProgramDouble(){
 	jfAfter->arg.instr=addInstrWithInt(&code,OP_RET_VOID,1);
 	return code;
 }
+
+/**
+f(2.0);
+void f(double n){
+	double i = 0.0;
+	while(i < n){
+		put_d(i);
+		i = i + 0.5;
+	}
+}
+0:  PUSH.f 2.0
+1:  CALL fn_start
+2:  HALT
+fn_start:
+3:  ENTER 1
+4:  PUSH.f 0.0
+5:  FPSTORE 1
+while_cond:
+6:  FPLOAD 1
+7:  FPLOAD -2
+8:  LESS.f
+9:  JF while_end
+10: FPLOAD 1
+11: CALL_EXT put_d
+12: FPLOAD 1
+13: PUSH.f 0.5
+14: ADD.f
+15: FPSTORE 1
+16: JMP while_cond
+while_end:
+17: RET_VOID 1
+ */
+

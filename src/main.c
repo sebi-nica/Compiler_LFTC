@@ -19,6 +19,9 @@ int main(void) {
 
     parse(tokens);
 
+    Instr *testCode = genTestProgramDouble(); // MV
+    run(testCode);
+
     dropDomain();
 
     free(buffer);
