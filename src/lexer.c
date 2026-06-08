@@ -88,6 +88,14 @@ Token *tokenize(const char *pch) {
          case '/':
             if(pch[1]=='/'){
                while(*pch!='\n' && *pch!='\r' && *pch!='\0') pch++;
+            } else if(pch[1]=='*'){
+               pch+=2;
+               while(!(*pch=='*' && pch[1]=='/')) {
+                  if(*pch=='\0') err("Unterminated block comment");
+                  if(*pch=='\n') line++;
+                  pch++;
+               }
+               pch+=2;
             } else {
                addTk(DIV);
                pch++;

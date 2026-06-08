@@ -339,26 +339,31 @@ void f(double n){
 		i = i + 0.5;
 	}
 }
-0:  PUSH.f 2.0
-1:  CALL fn_start
-2:  HALT
+	PUSH.f 2.0
+	CALL f
+	HALT
 fn_start:
-3:  ENTER 1
-4:  PUSH.f 0.0
-5:  FPSTORE 1
+	ENTER 1
+	PUSH.f 0.0
+	FPSTORE.f 1
 while_cond:
-6:  FPLOAD 1
-7:  FPLOAD -2
-8:  LESS.f
-9:  JF while_end
-10: FPLOAD 1
-11: CALL_EXT put_d
-12: FPLOAD 1
-13: PUSH.f 0.5
-14: ADD.f
-15: FPSTORE 1
-16: JMP while_cond
+	FPLOAD.f 1
+	FPLOAD.f -2
+	LESS.f
+	JF while_end
+	FPLOAD.f 1
+	CALL_EXT put_d
+	FPLOAD.f 1
+	PUSH.f 0.5
+	ADD.f
+	FPSTORE.f 1
+	JMP while_cond
 while_end:
-17: RET_VOID 1
+	RET 1
+
+	-2 n argument
+	-1 ret_addr
+	0  old_fp
+	1 i var_loc
  */
 

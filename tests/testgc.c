@@ -20,3 +20,14 @@ void main(){
 		}
 	put_i(r);		// se afiseaza 24
 	}
+
+// fact():
+// -2	n	argument
+// -1	ret_addr
+// 0	old_FP
+//
+// main():
+// -1	ret_addr
+// 0	old_FP
+// 1	r var locala
+// 2	i var locala
